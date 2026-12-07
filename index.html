@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>행운의 돌림판</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background: radial-gradient(circle at top, #1e1b4b, #0f172a);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+        .title-font {
+            font-family: 'Jua', sans-serif;
+        }
+        /* 돌림판 외곽 림 발광 효과 */
+        .wheel-container {
+            position: relative;
+            filter: drop-shadow(0 20px 30px rgba(0, 0, 0, 0.6));
+        }
+        /* 상단 핀 바운스 애니메이션 */
+        @keyframes pinBounce {
+            0%, 100% { transform: translateX(-50%) rotate(0deg); }
+            50% { transform: translateX(-50%) rotate(-20deg); }
+        }
+        .pin-tick {
+            animation: pinBounce 0.1s ease-out;
+        }
+        /* 모달 등장 애니메이션 */
+        @keyframes popIn {
+            0% { opacity: 0; transform: scale(0.7) translateY(20px); }
+            70% { opacity: 1; transform: scale(1.05) translateY(0); }
+            100% { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        .modal-pop {
+            animation: popIn 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+        /* 커스텀 스크롤바 */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 10px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 10px;
+        }
+    </style>
+</head>
+<body class="text-white flex flex-col items-center justify-between p-4 sm:p-6">
+
+    <!-- 폭죽 효과용 캔버스 -->
+    <canvas id="confettiCanvas" class="fixed inset-0 pointer-events-none z-50"></canvas>
+
+    <!-- 헤더 영역 -->
+    <header class="w-full max-w-5xl flex flex-col sm:flex-row items-center justify-between gap-3 mb-4">
+        <div class="text-center sm:text-left">
+            <h1 class="title-font text-3xl sm:text-4xl bg-gradient-to-r from-amber-300 via-yellow-200 to-amber-400 bg-clip-text text-transparent drop-shadow">
+                🎡 운명의 확률 돌림판
+            </h1>
+            <p class="text-slate-300 text-xs sm:text-sm mt-1">버튼을 눌러 오늘 당신의 극적인 행운을 시험해보세요!</p>
+        </div>
+        <div class="flex items-center gap-2">
+            <button id="soundToggleBtn" class="bg-slate-800/80 hover:bg-slate-700 border border-slate-600 px-3 py-2 rounded-xl text-sm flex items-center gap-1.5 transition cursor-pointer">
+                <span id="soundIcon">🔊</span>
+                <span id="soundText">효과음 켜짐</span>
+            </button>
+            <button id="resetHistoryBtn" class="bg-slate-800/80 hover:bg-rose-900/60 border border-slate-600 px-3 py-2 rounded-xl text-sm text-slate-300 hover:text-white transition cursor-pointer">
+                기록 초기화
+            </button>
+        </div>
+    </header>
+
+    <!-- 메인 콘텐츠 영역 -->
+    <main class="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-6 items-center my-auto">
+        
+        <!-- 왼쪽/중앙: 돌림판 및 버튼 -->
+        <div class="lg:col-span-7 flex flex-col items-center justify-center">
+            <div class="wheel-container w-full max-w-[360px] sm:max-w-[440px] aspect-square flex items-center justify-center">
+                <!-- 상단 화살표 핀 -->
+                <div id="wheelPin" class="absolute -top-3 left-1/2 -translate-x-1/2 z-20 origin-top drop-shadow-lg">
+                    <svg width="42" height="52" viewBox="0 0 42 52" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M21 50L3 18C3 8.05887 11.0589 0 21 0C30.9411 0 39 8.05887 39 18L21 50Z" fill="#EF4444" stroke="#FEF08A" stroke-width="3"/>
+                        <circle cx="21" cy="17" r="6" fill="#FEF08A"/>
+                    </svg>
+                </div>
+
+                <!-- 돌림판 캔버스 -->
+                <canvas id="wheelCanvas" class="w-full h-full rounded-full"></canvas>
+
+                <!-- 중앙 고정 허브 (장식용) -->
+                <div class="absolute w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-gradient-to-b from-amber-300 to-amber-600 border-4 border-white shadow-xl flex items-center justify-center z-10 pointer-events-none">
+                    <span class="title-font text-slate-900 text-sm sm:text-base font-bold">LUCK</span>
+                </div>
+            </div>
+
+            <!-- 돌리기 버튼 -->
+            <div class="mt-6 w-full max-w-xs">
+                <button id="spinBtn" class="w-full py-4 px-6 rounded-2xl title-font text-2xl sm:text-3xl tracking-wider text-slate-950 bg-gradient-to-b from-amber-300 via-yellow-400 to-amber-500 hover:from-amber-200 hover:to-amber-400 active:scale-95 shadow-[0_6px_0_#b45309,0_12px_20px_rgba(0,0,0,0.5)] disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 transition-all cursor-pointer">
+                    돌리기! (SPIN)
+                </button>
+            </div>
+        </div>
+
+        <!-- 오른쪽: 확률표 및 당첨 기록 -->
+        <div class="lg:col-span-5 flex flex-col gap-4 w-full">
+            <!-- 확률 안내 카드 -->
+            <div class="bg-slate-900/80 backdrop-blur-md border border-slate-700/80 rounded-2xl p-4 shadow-xl">
+                <h2 class="title-font text-lg text-amber-300 mb-3 flex items-center justify-between">
+                    <span>📊 항목별 당첨 확률표</span>
+                    <span class="text-xs font-sans font-normal text-slate-400">총합 100%</span>
+                </h2>
+                <div id="legendList" class="grid grid-cols-2 gap-2 text-xs sm:text-sm">
+                    <!-- JS로 동적 생성 -->
+                </div>
+            </div>
+
+            <!-- 최근 결과 기록 카드 -->
+            <div class="bg-slate-900/80 backdrop-blur-md border border-slate-700/80 rounded-2xl p-4 shadow-xl flex-1">
+                <div class="flex items-center justify-between mb-2">
+                    <h2 class="title-font text-lg text-sky-300">📜 최근 결과 기록</h2>
+                    <span id="totalSpinsBadge" class="bg-slate-800 text-slate-300 text-xs px-2.5 py-1 rounded-full border border-slate-700">총 0회</span>
+                </div>
+                <div id="historyList" class="max-h-44 overflow-y-auto space-y-1.5 pr-1 text-sm">
+                    <div class="text-slate-500 text-center py-6 text-xs">아직 돌린 기록이 없습니다. 버튼을 눌러 시작하세요!</div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- 결과 발표 모달 -->
+    <div id="resultModal" class="fixed inset-0 bg-black/75 backdrop-blur-sm z-40 hidden items-center justify-center p-4">
+        <div id="modalCard" class="modal-pop bg-slate-900 border-2 border-amber-400/70 rounded-3xl max-w-md w-full p-6 sm:p-8 text-center shadow-2xl relative overflow-hidden">
+            <div id="modalGlow" class="absolute -top-24 -left-24 w-48 h-48 rounded-full blur-3xl opacity-40 pointer-events-none"></div>
+            
+            <div id="resultEmoji" class="text-6xl sm:text-7xl mb-3 animate-bounce">🎉</div>
+            <div id="resultProbBadge" class="inline-block px-3 py-1 rounded-full text-xs font-bold mb-2 bg-slate-800 text-amber-300 border border-amber-500/30">
+                확률 0%
+            </div>
+            <h3 class="text-slate-400 text-sm font-medium">당신의 운명은...</h3>
+            <h2 id="resultTitle" class="title-font text-3xl sm:text-4xl my-2 text-white drop-shadow">
+                결과 텍스트
+            </h2>
+            <p id="resultDesc" class="text-slate-300 text-sm mb-6 leading-relaxed">
+                결과 설명 메시지가 여기에 표시됩니다.
+            </p>
+            <button id="closeModalBtn" class="w-full py-3.5 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-400 hover:to-purple-500 font-bold text-white shadow-lg active:scale-95 transition cursor-pointer">
+                확인 (다시 돌리기)
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * 1. 항목 및 확률 데이터 설정 (총합 100%)
+         * 시각적 구분과 가독성을 위해 색상, 이모지, 설명 메시지를 포함합니다.
+         */
+        const SEGMENTS = [
+            {
+                label: "평범",
+                prob: 30,
+                color: "#64748B", // Slate
+                textColor: "#FFFFFF",
+                emoji: "😐",
+                tier: "normal",
+                desc: "무난하고 평화로운 하루입니다. 소소한 일상의 행복을 즐겨보세요!"
+            },
+            {
+                label: "좋음",
+                prob: 20,
+                color: "#10B981", // Emerald
+                textColor: "#FFFFFF",
+                emoji: "🙂",
+                tier: "good",
+                desc: "기분 좋은 일이 생길 징조입니다! 긍정적인 에너지가 함께합니다."
+            },
+            {
+                label: "행운 안 좋음",
+                prob: 13,
+                color: "#6366F1", // Indigo
+                textColor: "#FFFFFF",
+                emoji: "🌧️",
+                tier: "bad",
+                desc: "조금 조심하는 게 좋겠어요. 돌다리도 두들겨 보고 건너세요!"
+            },
+            {
+                label: "매우좋음",
+                prob: 20,
+                color: "#3B82F6", // Blue
+                textColor: "#FFFFFF",
+                emoji: "😄",
+                tier: "great",
+                desc: "운세가 활짝 피었습니다! 망설이던 일이 있다면 오늘 도전해보세요."
+            },
+            {
+                label: "초대박행운",
+                prob: 1,
+                color: "#EC4899", // Pink
+                textColor: "#FFFFFF",
+                emoji: "💎",
+                tier: "jackpot",
+                desc: "단 1%의 확률을 뚫었습니다!! 오늘 엄청난 행운이 당신을 찾아갑니다!"
+            },
+            {
+                label: "엄청난행운",
+                prob: 15,
+                color: "#F59E0B", // Amber
+                textColor: "#1E293B",
+                emoji: "🌟",
+                tier: "awesome",
+                desc: "반짝반짝 빛나는 행운이 가득합니다! 주변 사람들에게도 좋은 기운이 전해져요."
+            },
+            {
+                label: "초초대박행운",
+                prob: 0.5,
+                color: "#EF4444", // Red/Gold highlight
+                textColor: "#FEF08A",
+                emoji: "👑",
+                tier: "ultra_jackpot",
+                desc: "전설의 0.5% 당첨!! 믿을 수 없는 기적 같은 행운의 주인공입니다!"
+            },
+            {
+                label: "운이 엄청나게 안 좋음",
+                prob: 0.5,
+                color: "#18181B", // Zinc-950
+                textColor: "#F87171",
+                emoji: "💀",
+                tier: "doom",
+                desc: "0.5%의 극악의 확률을 피하지 못했습니다... 액땜했다 생각하고 조심하세요!"
+            }
+        ];
+
+        // 각 세그먼트의 시작 각도와 끝 각도(라디안) 미리 계산
+        let currentStartAngle = 0;
+        SEGMENTS.forEach(seg => {
+            const sliceAngle = (seg.prob / 100) * Math.PI * 2;
+            seg.startAngle = currentStartAngle;
+            seg.endAngle = currentStartAngle + sliceAngle;
+            currentStartAngle += sliceAngle;
+        });
+
+        // DOM 요소 참조
+        const canvas = document.getElementById('wheelCanvas');
+        const ctx = canvas.getContext('2d');
+        const spinBtn = document.getElementById('spinBtn');
+        const wheelPin = document.getElementById('wheelPin');
+        const legendList = document.getElementById('legendList');
+        const historyList = document.getElementById('historyList');
+        const totalSpinsBadge = document.getElementById('totalSpinsBadge');
+        const resultModal = document.getElementById('resultModal');
+        const closeModalBtn = document.getElementById('closeModalBtn');
+        const soundToggleBtn = document.getElementById('soundToggleBtn');
+        const resetHistoryBtn = document.getElementById('resetHistoryBtn');
+
+        // 상태 변수
+        let currentRotation = 0; // 현재 휠의 회전 각도 (라디안)
+        let isSpinning = false;
+        let soundEnabled = true;
+        let history = [];
+        let lastSegmentIndex = -1;
+
+        // 사운드 신디사이저 (Tone.js)
+        let tickSynth = null;
+        let fanfareSynth = null;
+
+        function initAudio() {
+            if (!tickSynth) {
+                tickSynth = new Tone.MembraneSynth({
+                    pitchDecay: 0.01,
+                    octaves: 2,
+                    oscillator: { type: "sine" },
+                    envelope: { attack: 0.001, decay: 0.05, sustain: 0, release: 0.01 }
+                }).toDestination();
+                tickSynth.volume.value = -10;
+            }
+            if (!fanfareSynth) {
+                fanfareSynth = new Tone.PolySynth(Tone.Synth).toDestination();
+                fanfareSynth.volume.value = -6;
+            }
+        }
+
+        function playTickSound() {
+            if (!soundEnabled) return;
+            try {
+                if (Tone.context.state !== 'running') Tone.start();
+                initAudio();
+                tickSynth.triggerAttackRelease("C5", "32n");
+            } catch (e) { /* 오디오 컨텍스트 제한 예외 무시 */ }
+        }
+
+        function playResultSound(tier) {
+            if (!soundEnabled) return;
+            try {
+                if (Tone.context.state !== 'running') Tone.start();
+                initAudio();
+                const now = Tone.now();
+                if (tier === 'ultra_jackpot' || tier === 'jackpot') {
+                    // 화려한 팡파레
+                    fanfareSynth.triggerAttackRelease(["C4", "E4", "G4", "C5"], "8n", now);
+                    fanfareSynth.triggerAttackRelease(["D4", "F#4", "A4", "D5"], "8n", now + 0.15);
+                    fanfareSynth.triggerAttackRelease(["E4", "G#4", "B4", "E5"], "4n", now + 0.3);
+                } else if (tier === 'doom' || tier === 'bad') {
+                    // 아쉬운 효과음
+                    fanfareSynth.triggerAttackRelease(["Eb4", "Gb4"], "8n", now);
+                    fanfareSynth.triggerAttackRelease(["D4", "F4"], "4n", now + 0.2);
+                } else {
+                    // 기본 밝은 효과음
+                    fanfareSynth.triggerAttackRelease(["C4", "E4", "G4"], "8n", now);
+                    fanfareSynth.triggerAttackRelease(["E4", "G4", "C5"], "4n", now + 0.15);
+                }
+            } catch (e) {}
+        }
+
+        /**
+         * 2. 확률표(Legend) 렌더링
+         */
+        function renderLegend() {
+            // 확률 높은 순으로 정렬해서 보기 좋게 표시
+            const sorted = [...SEGMENTS].sort((a, b) => b.prob - a.prob);
+            legendList.innerHTML = sorted.map(seg => `
+                <div class="flex items-center justify-between bg-slate-800/70 px-2.5 py-1.5 rounded-lg border border-slate-700/60">
+                    <div class="flex items-center gap-2 truncate">
+                        <span class="w-3 h-3 rounded-full shrink-0 border border-white/40" style="background-color: ${seg.color}"></span>
+                        <span class="truncate text-slate-200 font-medium" title="${seg.label}">${seg.label}</span>
+                    </div>
+                    <span class="font-bold text-amber-300 ml-1 shrink-0">${seg.prob}%</span>
+                </div>
+            `).join('');
+        }
+
+        /**
+         * 3. 반응형 고해상도 캔버스 설정 및 돌림판 그리기
+         */
+        function resizeCanvas() {
+            const container = canvas.parentElement;
+            const size = container.clientWidth;
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = size * dpr;
+            canvas.height = size * dpr;
+            ctx.scale(dpr, dpr);
+            drawWheel(size);
+        }
+
+        function drawWheel(size) {
+            const center = size / 2;
+            const outerRadius = center - 8;
+            const innerRadius = outerRadius - 12;
+
+            ctx.clearRect(0, 0, size, size);
+
+            // 1. 외곽 금색 테두리 링
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(center, center, outerRadius, 0, Math.PI * 2);
+            const rimGrad = ctx.createLinearGradient(0, 0, size, size);
+            rimGrad.addColorStop(0, '#FDE047');
+            rimGrad.addColorStop(0.5, '#D97706');
+            rimGrad.addColorStop(1, '#FDE047');
+            ctx.fillStyle = rimGrad;
+            ctx.fill();
+            ctx.restore();
+
+            // 2. 회전하는 부채꼴 영역 그리기
+            ctx.save();
+            ctx.translate(center, center);
+            ctx.rotate(currentRotation);
+
+            SEGMENTS.forEach(seg => {
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.arc(0, 0, innerRadius, seg.startAngle, seg.endAngle);
+                ctx.closePath();
+
+                ctx.fillStyle = seg.color;
+                ctx.fill();
+
+                // 경계선 (0.5% 같은 얇은 칸도 잘 보이도록 얇게 처리)
+                ctx.lineWidth = seg.prob <= 1 ? 0.8 : 1.5;
+                ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
+                ctx.stroke();
+
+                // 텍스트 렌더링 (칸 크기에 따라 가독성 조절)
+                const midAngle = (seg.startAngle + seg.endAngle) / 2;
+                ctx.save();
+                ctx.rotate(midAngle);
+                ctx.fillStyle = seg.textColor;
+                ctx.textAlign = "right";
+                ctx.textBaseline = "middle";
+
+                if (seg.prob >= 10) {
+                    // 넓은 칸: 이름 + 퍼센트 표시
+                    const fontSize = Math.max(12, Math.floor(innerRadius * 0.085));
+                    ctx.font = `bold ${fontSize}px 'Noto Sans KR', sans-serif`;
+                    ctx.fillText(seg.label, innerRadius - 16, -6);
+
+                    ctx.font = `normal ${Math.floor(fontSize * 0.78)}px 'Noto Sans KR', sans-serif`;
+                    ctx.fillStyle = "rgba(255,255,255,0.85)";
+                    ctx.fillText(`${seg.prob}%`, innerRadius - 16, 9);
+                } else if (seg.prob >= 1) {
+                    // 1% 칸: 얇으므로 작은 폰트로 한 줄 표시
+                    const fontSize = Math.max(8, Math.floor(innerRadius * 0.048));
+                    ctx.font = `bold ${fontSize}px 'Noto Sans KR', sans-serif`;
+                    ctx.fillText(`${seg.label} (${seg.prob}%)`, innerRadius - 12, 0);
+                } else {
+                    // 0.5% 극소 칸: 이모지나 아주 작은 마커로 표시 (겹침 방지)
+                    const fontSize = Math.max(7, Math.floor(innerRadius * 0.042));
+                    ctx.font = `bold ${fontSize}px 'Noto Sans KR', sans-serif`;
+                    ctx.fillText(`${seg.emoji} ${seg.prob}%`, innerRadius - 10, 0);
+                }
+                ctx.restore();
+            });
+
+            ctx.restore();
+
+            // 3. 테두리 장식 전구(핀) 점 찍기
+            const numDots = 24;
+            for (let i = 0; i < numDots; i++) {
+                const angle = (i / numDots) * Math.PI * 2 + currentRotation;
+                const dotX = center + Math.cos(angle) * (outerRadius - 6);
+                const dotY = center + Math.sin(angle) * (outerRadius - 6);
+                ctx.beginPath();
+                ctx.arc(dotX, dotY, 2.5, 0, Math.PI * 2);
+                ctx.fillStyle = i % 2 === 0 ? "#FFFFFF" : "#FEF08A";
+                ctx.fill();
+            }
+        }
+
+        /**
+         * 4. 현재 상단 핀(12시 방향 = -Math.PI / 2)이 가리키는 세그먼트 계산
+         */
+        function getSegmentAtPointer(rotation) {
+            // 12시 방향은 캔버스 기준 -90도 (1.5 * Math.PI)
+            const pointerAngle = (1.5 * Math.PI - (rotation % (Math.PI * 2)) + Math.PI * 4) % (Math.PI * 2);
+            for (let i = 0; i < SEGMENTS.length; i++) {
+                if (pointerAngle >= SEGMENTS[i].startAngle && pointerAngle < SEGMENTS[i].endAngle) {
+                    return { segment: SEGMENTS[i], index: i };
+                }
+            }
+            return { segment: SEGMENTS[0], index: 0 };
+        }
+
+        /**
+         * 5. 정밀 확률 추첨 및 회전 애니메이션
+         */
+        function spinWheel() {
+            if (isSpinning) return;
+            isSpinning = true;
+            spinBtn.disabled = true;
+
+            // 0 ~ 100 사이의 정밀 난수 생성으로 당첨 항목 결정
+            const rand = Math.random() * 100;
+            let cumulative = 0;
+            let chosenSegment = SEGMENTS[0];
+
+            for (const seg of SEGMENTS) {
+                cumulative += seg.prob;
+                if (rand < cumulative) {
+                    chosenSegment = seg;
+                    break;
+                }
+            }
+
+            // 선택된 세그먼트 내부의 랜덤한 위치(여백 10%~90% 사이)를 목표 지점으로 설정
+            const segmentSpan = chosenSegment.endAngle - chosenSegment.startAngle;
+            const randomOffset = chosenSegment.startAngle + segmentSpan * (0.15 + Math.random() * 0.7);
+
+            // 12시 방향(1.5 * PI)에 randomOffset이 오도록 목표 회전각 계산
+            const targetBaseAngle = (1.5 * Math.PI - randomOffset + Math.PI * 4) % (Math.PI * 2);
+            const currentMod = (currentRotation % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+            let deltaAngle = targetBaseAngle - currentMod;
+            if (deltaAngle <= 0) deltaAngle += Math.PI * 2;
+
+            // 최소 6바퀴 ~ 9바퀴 추가 회전으로 박진감 부여
+            const extraSpins = (6 + Math.floor(Math.random() * 4)) * Math.PI * 2;
+            const totalTargetRotation = currentRotation + extraSpins + deltaAngle;
+
+            const startRotation = currentRotation;
+            const duration = 4800; // 4.8초 동안 회전
+            const startTime = performance.now();
+
+            function animateSpin(now) {
+                const elapsed = now - startTime;
+                const progress = Math.min(elapsed / duration, 1);
+
+                // 부드럽게 감속하는 Quartic Ease-Out 곡선
+                const easeOut = 1 - Math.pow(1 - progress, 4);
+                currentRotation = startRotation + (totalTargetRotation - startRotation) * easeOut;
+
+                // 칸이 넘어갈 때마다 핀 애니메이션 & 틱 사운드
+                const { index } = getSegmentAtPointer(currentRotation);
+                if (index !== lastSegmentIndex) {
+                    lastSegmentIndex = index;
+                    playTickSound();
+                    wheelPin.classList.remove('pin-tick');
+                    void wheelPin.offsetWidth; // 리플로우 트리거
+                    wheelPin.classList.add('pin-tick');
+                }
+
+                const containerSize = canvas.parentElement.clientWidth;
+                drawWheel(containerSize);
+
+                if (progress < 1) {
+                    requestAnimationFrame(animateSpin);
+                } else {
+                    currentRotation = totalTargetRotation;
+                    isSpinning = false;
+                    spinBtn.disabled = false;
+                    onSpinComplete(chosenSegment);
+                }
+            }
+
+            requestAnimationFrame(animateSpin);
+        }
+
+        /**
+         * 6. 당첨 결과 처리 (모달, 폭죽, 기록 추가)
+         */
+        function onSpinComplete(segment) {
+            playResultSound(segment.tier);
+            addHistory(segment);
+
+            // 모달 내용 업데이트
+            document.getElementById('resultEmoji').textContent = segment.emoji;
+            document.getElementById('resultProbBadge').textContent = `당첨 확률: ${segment.prob}%`;
+            const titleEl = document.getElementById('resultTitle');
+            titleEl.textContent = segment.label;
+            titleEl.style.color = segment.color === '#18181B' ? '#F87171' : segment.color;
+            document.getElementById('resultDesc').textContent = segment.desc;
+            document.getElementById('modalGlow').style.backgroundColor = segment.color;
+
+            // 특별한 당첨일 경우 폭죽 발사
+            if (['ultra_jackpot', 'jackpot', 'awesome', 'great'].includes(segment.tier)) {
+                launchConfetti(segment.tier === 'ultra_jackpot' || segment.tier === 'jackpot' ? 120 : 50);
+            }
+
+            resultModal.classList.remove('hidden');
+            resultModal.classList.add('flex');
+        }
+
+        function addHistory(segment) {
+            const now = new Date();
+            const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+            history.unshift({ ...segment, time: timeStr, count: history.length + 1 });
+
+            totalSpinsBadge.textContent = `총 ${history.length}회`;
+            historyList.innerHTML = history.map(item => `
+                <div class="flex items-center justify-between bg-slate-800/60 px-3 py-2 rounded-xl border border-slate-700/50 animate-[fadeIn_0.3s_ease]">
+                    <div class="flex items-center gap-2">
+                        <span class="text-xs text-slate-500 font-mono">#${item.count}</span>
+                        <span>${item.emoji}</span>
+                        <span class="font-bold" style="color: ${item.color === '#18181B' ? '#F87171' : item.color}">${item.label}</span>
+                    </div>
+                    <div class="flex items-center gap-2 text-xs">
+                        <span class="text-amber-300/90 font-semibold">${item.prob}%</span>
+                        <span class="text-slate-500">${item.time}</span>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        /**
+         * 7. 폭죽(Confetti) 파티클 효과
+         */
+        const confettiCanvas = document.getElementById('confettiCanvas');
+        const cCtx = confettiCanvas.getContext('2d');
+        let particles = [];
+
+        function launchConfetti(count) {
+            confettiCanvas.width = window.innerWidth;
+            confettiCanvas.height = window.innerHeight;
+            const colors = ['#FDE047', '#F59E0B', '#EC4899', '#3B82F6', '#10B981', '#FFFFFF'];
+
+            for (let i = 0; i < count; i++) {
+                particles.push({
+                    x: window.innerWidth / 2,
+                    y: window.innerHeight / 2,
+                    vx: (Math.random() - 0.5) * 18,
+                    vy: (Math.random() - 0.7) * 18,
+                    size: Math.random() * 8 + 4,
+                    color: colors[Math.floor(Math.random() * colors.length)],
+                    rotation: Math.random() * 360,
+                    vRot: (Math.random() - 0.5) * 12,
+                    alpha: 1
+                });
+            }
+            if (particles.length === count) {
+                requestAnimationFrame(updateConfetti);
+            }
+        }
+
+        function updateConfetti() {
+            cCtx.clearRect(0, 0, confettiCanvas.width, confettiCanvas.height);
+            particles.forEach((p, idx) => {
+                p.x += p.vx;
+                p.y += p.vy;
+                p.vy += 0.35; // 중력
+                p.rotation += p.vRot;
+                p.alpha -= 0.012;
+
+                if (p.alpha <= 0) {
+                    particles.splice(idx, 1);
+                    return;
+                }
+
+                cCtx.save();
+                cCtx.globalAlpha = p.alpha;
+                cCtx.translate(p.x, p.y);
+                cCtx.rotate((p.rotation * Math.PI) / 180);
+                cCtx.fillStyle = p.color;
+                cCtx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.6);
+                cCtx.restore();
+            });
+
+            if (particles.length > 0) {
+                requestAnimationFrame(updateConfetti);
+            }
+        }
+
+        // 이벤트 리스너 등록
+        spinBtn.addEventListener('click', spinWheel);
+
+        closeModalBtn.addEventListener('click', () => {
+            resultModal.classList.add('hidden');
+            resultModal.classList.remove('flex');
+        });
+
+        resultModal.addEventListener('click', (e) => {
+            if (e.target === resultModal) {
+                resultModal.classList.add('hidden');
+                resultModal.classList.remove('flex');
+            }
+        });
+
+        soundToggleBtn.addEventListener('click', () => {
+            soundEnabled = !soundEnabled;
+            document.getElementById('soundIcon').textContent = soundEnabled ? '🔊' : '🔇';
+            document.getElementById('soundText').textContent = soundEnabled ? '효과음 켜짐' : '효과음 꺼짐';
+        });
+
+        resetHistoryBtn.addEventListener('click', () => {
+            history = [];
+            totalSpinsBadge.textContent = '총 0회';
+            historyList.innerHTML = '<div class="text-slate-500 text-center py-6 text-xs">아직 돌린 기록이 없습니다. 버튼을 눌러 시작하세요!</div>';
+        });
+
+        window.addEventListener('resize', resizeCanvas);
+
+        // 초기화 실행
+        window.onload = () => {
+            renderLegend();
+            resizeCanvas();
+        };
+    </script>
+</body>
+</html>
